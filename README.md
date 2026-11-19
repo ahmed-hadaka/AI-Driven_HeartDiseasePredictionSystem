@@ -2,16 +2,17 @@
 
 An integrated full-stack platform for cardiovascular risk assessment, built as a graduation project for the Systems and Computer Engineering Department, Faculty of Engineering (Boys), Al-Azhar University.
 
-Cardia automates the estimation of coronary heart disease risk from **13 standard clinical parameters**, combining a secure, role-aware REST API with a machine learning inference layer and a modern React frontend.
+Cardia automates the estimation of coronary heart disease risk from **13 standard clinical parameters**, combining a secure, role-aware REST API with a dedicated Python machine learning inference service and a modern React frontend.
 
 ## 🌐 Live Demo
 
 [demo.webm](https://github.com/user-attachments/assets/f10d1b4a-cd95-4d23-a270-8c47d78431dc)
 
-
 - **Platform (Live):** https://hdps-frontend.vercel.app/
-- **Frontend Hosting (Vercel)**
-- **Backend, ML Model and Database Hosting (Railway)** Free Trail ends :(
+- **Frontend Hosting:** Vercel (React + Vite SPA)
+- **Backend Hosting:** Heroku (Spring Boot REST API)
+- **ML Prediction API Hosting:** Heroku (Python / Flask / Gunicorn Microservice)
+- **Database Hosting:** JawsDB MySQL (Heroku Add-on)
 - **Wireframes (Miro Board):** https://miro.com/app/live-embed/uXjVGIuIq08=/?embedMode=view_only_without_ui&moveToViewport=-7978%2C-3604%2C15199%2C6877&embedId=751690836475
 
 ## 🩺 Overview
@@ -20,23 +21,23 @@ Cardiovascular disease remains the leading cause of mortality worldwide. Cardia 
 
 ## 🏗️ Architecture
 
-Cardia follows a **decoupled, three-tier architecture**:
+Cardia follows a **decoupled, three-tier cloud architecture**:
 
-- **Frontend:** React + TypeScript SPA, using `react-hook-form` and `Zod` for schema validation
-- **Backend:** Spring Boot + Spring Security, exposing a role-segregated REST API
-- **ML Layer:** Machine learning inference component consuming validated clinical payloads and returning probabilistic predictions
-- **Database:** MySQL relational persistence layer
+- **Frontend (Vercel):** React + TypeScript (Vite) SPA, using `react-hook-form` and `Zod` for schema validation
+- **Backend (Heroku):** Spring Boot + Spring Security, exposing a role-segregated REST API with cross-domain session cookies (`SameSite=None; Secure`)
+- **ML Layer (Heroku):** Standalone Python Flask + Gunicorn inference API serving the serialized Scikit-learn Random Forest model, scaler, and label encoders
+- **Database (JawsDB MySQL):** MySQL relational persistence layer with HikariCP connection pooling tuned for cloud limits
 
-```
-React/TS SPA  →  Spring Security Filter Chain  →  REST Controllers
-                                                        ↓
-                                          Service Layer (business logic)
-                                                        ↓
-                        ┌───────────────────────────────────────────┐
-                        │                                           │
-              Spring Data JPA Repository Layer          ML Inference Component
-                        ↓
-                MySQL Relational Database
+```text
+React/TS SPA (Vercel)  →  Spring Security Filter Chain  →  REST Controllers (Heroku)
+                                                                  ↓
+                                                   Service Layer (business logic)
+                                                                  ↓
+                        ┌─────────────────────────────────────────────────────────┐
+                        │                                                         │
+              Spring Data JPA Repository Layer                  Python ML Inference API (Heroku)
+                        ↓                                       (Flask + Gunicorn + Scikit-learn)
+               JawsDB MySQL Database
 ```
 
 ## 📁 Project Structure
@@ -130,7 +131,7 @@ The prediction model consumes 13 standard clinical parameters:
 
 ## 🔒 Security
 
-- **Session-based authentication** via Spring Security, backed by `HttpSessionSecurityContextRepository`
+- **Session-based authentication** via Spring Security, backed by `HttpSessionSecurityContextRepository` with cross-origin cookie attributes (`SameSite=None`, `Secure`) for Vercel-to-Heroku communication
 - **BCrypt** password hashing (no plaintext credentials, ever)
 - **Role-based authorization** with fail-closed access control (`PATIENT`, `DOCTOR`, `ADMIN`)
 - **CORS** configured with an explicit origin whitelist (no wildcards) and `allowCredentials(true)`
@@ -142,7 +143,7 @@ The prediction model is a **Random Forest Classifier**, tuned via cross-validate
 
 **Best Parameters:**
 
-```
+```text
 n_estimators: 100
 min_samples_split: 5
 min_samples_leaf: 2
@@ -184,11 +185,17 @@ The model was tuned to favor recall (91.18%) over raw accuracy, minimizing false
 
 | Layer | Technology |
 |---|---|
-| Frontend | React, TypeScript, react-hook-form, Zod |
-| Backend | Spring Boot, Spring Security, Spring Data JPA |
-| Database | MySQL |
-| ML Inference | Integrated prediction service |
-| Deployment | Vercel (frontend), Railway (backend) |
+| Frontend | React, TypeScript, Vite, react-hook-form, Zod |
+| Backend | Spring Boot, Spring Security, Spring Data JPA, WebFlux (WebClient) |
+| Database | MySQL (JawsDB MySQL on Heroku) |
+| ML Inference | Python, Flask, Gunicorn, Scikit-learn, Pandas, NumPy, Joblib |
+| Deployment | Vercel (Frontend), Heroku (Spring Boot Backend & Python ML API), JawsDB MySQL |
+
+## ☁️ Production Cloud Deployment
+
+- **Frontend (`HDPS_frontend`):** Deployed on **Vercel** with `VITE_BACKEND_API_URL` pointing to the Heroku Spring Boot backend (`/api`).
+- **Backend (`HDPS_backend`):** Deployed on **Heroku** (`heroku/java` buildpack, Java 17) with JawsDB MySQL attached, HikariCP pool capped (`SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=5`), and `FRONTEND_API` / `PREDICTION_API` configured via Heroku Config Vars.
+- **ML Prediction API (`PredictionAPI`):** Deployed as an independent **Heroku** app (`heroku/python` buildpack) running Gunicorn (`web: gunicorn api.app:app --bind 0.0.0.0:$PORT`) with `OPTIMIZED_THRESHOLD=0.45`.
 
 ## 🚀 Getting Started
 
@@ -196,14 +203,27 @@ The model was tuned to favor recall (91.18%) over raw accuracy, minimizing false
 
 - JDK 17+
 - Node.js 18+
+- Python 3.11+
 - A running MySQL instance
+
+### Prediction API (Python ML Service)
+
+```bash
+cd PredictionAPI
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python api/app.py
+```
+
+Prediction API runs at `http://localhost:5000`
 
 ### Backend
 
 ```bash
-cd backend
-# configure src/main/resources/application.properties
-# with your MySQL datasource URL, username, and password
+cd HDPS_backend
+# configure environment variables or src/main/resources/application.properties
+# with your MySQL datasource URL, username, password, and PREDICTION_API URL
 mvn clean install
 mvn spring-boot:run
 ```
@@ -213,8 +233,9 @@ Backend runs at `http://localhost:8080`
 ### Frontend
 
 ```bash
-cd frontend
+cd HDPS_frontend
 npm install
+# set VITE_BACKEND_API_URL=http://localhost:8080/api in .env
 npm run dev
 ```
 
@@ -226,11 +247,11 @@ Cardia is a clinical **decision-support tool** and does not provide a definitive
 
 ## 👨‍💻 Contributors
 
-*   **Ahmed Hadaka Abdelmottaleb**: Team Lead, Define System Architecture, Backend Development, Integration of Machine Learning Model, Backend and Frontend to deliver a full working software, Cloud Deployment, Task Distribution.
-*   **Ahmed Sajed El-Sayed** : Frontend Development.
-*   **Ragab Hussein Abdelhamid**: Database Development.
-*   **Mohamed Omar Sayed** [github](https://github.com/Mohamed19633): Frontend Development (React/TypeScript, Zod Validation, UI/UX), Technical Documentation & Reporting.
-*   **Mahmoud Abdelrahim Mahmoud** [github](https://github.com/7oda2002): Machine Learning Model Development (Python, Scikit-learn, Inference Integration).
-*   
-**Supervised by:** Dr. Ali Halawa
+- **Ahmed Hadaka Abdelmottaleb**: Team Lead, Define System Architecture, Backend Development, Integration of Machine Learning Model, Backend and Frontend to deliver a full working software, Cloud Deployment, Task Distribution.
+- **Ahmed Sajed El-Sayed**: Frontend Development.
+- **Ragab Hussein Abdelhamid**: Database Development.
+- **Mohamed Omar Sayed** [github](https://github.com/Mohamed19633): Frontend Development (React/TypeScript, Zod Validation, UI/UX), Technical Documentation & Reporting.
+- **Mahmoud Abdelrahim Mahmoud** [github](https://github.com/7oda2002): Machine Learning Model Development (Python, Scikit-learn, Inference Integration).
+
+**Supervised by:** Dr. Ali Halawa  
 **Institution:** Al-Azhar University — Faculty of Engineering (Boys), Systems and Computer Engineering
